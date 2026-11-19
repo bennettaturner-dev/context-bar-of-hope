@@ -1,0 +1,1 @@
+{ "name": "context-bar", "version": "0.1.0", "description": "A context bar above the prompt that fills as the chat gets crowded, with a button to start a fresh chat carrying a handoff of the current work.", "types": "./types/index.d.ts" }

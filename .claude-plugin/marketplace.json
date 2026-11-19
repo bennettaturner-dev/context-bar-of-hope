@@ -1,0 +1,7 @@
+{
+  "name": "context-bar-local",
+  "owner": { "name": "bennettaturner-dev" },
+  "plugins": [
+    { "name": "context-bar", "source": "./", "description": "Context bar above the prompt with a 'New chat from here' handoff button." }
+  ]
+}
