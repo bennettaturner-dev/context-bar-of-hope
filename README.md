@@ -21,3 +21,9 @@ claude plugin install context-bar --marketplace bennettaturner-dev/context-bar
 ```
 
 In the Claude desktop app: **+** → **Plugins** → **Add marketplace** → `bennettaturner-dev/context-bar` → **Add plugin**.
+
+## Cursor and VS Code
+
+The mod works in the Claude Code extension for Cursor and VS Code. Install the extension (in Cursor: Extensions → search "Claude Code" → Install, or `cursor --install-extension anthropic.claude-code`), then install the mod with one of the lines above. The extension reads the same plugins as the CLI.
+
+The editor panel has no band above the prompt, so there the bar and the **New chat from here** button sit in a small **Context** pane instead. The mod tracks Claude Code's chat, not Cursor's own Agent chat.

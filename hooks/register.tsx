@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
 const percentAtom = atom({ plugin: 'context-bar', key: 'percent' } as const, null)
 const busyAtom = atom({ plugin: 'context-bar', key: 'isBusy' } as const, false)
@@ -86,6 +86,14 @@ async function newChat($: EngineInterface) {
   }
 }
 
+const PANE = 'context-bar'
+
+async function openPaneForEditor($: EngineInterface) {
+  const surfaces = await $.session.surfaces()
+  if (!surfaces.includes('vscode')) return
+  await $.ui.open({ id: PANE, title: 'Context', rows: 2 }).catch(() => undefined)
+}
+
 function fillColor(pct: number) {
   return pct >= FULL ? RED : pct >= CROWDED ? AMBER : CLAUDE_ORANGE
 }
@@ -100,10 +108,77 @@ function pillSvg(pct: number | null) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${TRACK_W}" height="${TRACK_H}" viewBox="0 0 ${TRACK_W} ${TRACK_H}"><rect x="0" y="0" width="${TRACK_W}" height="${TRACK_H}" rx="${r}" fill="#8A8A8A" fill-opacity="0.22"/>${fill}</svg>`
 }
 
+async function drawBar($: EngineInterface, els: ElementTable) {
+  const pct = await read($, percentAtom)
+  const isBusy = await read($, busyAtom)
+  const { Box, Text, Button } = els
+
+  const shown = pct ?? 0
+  const figure = pct === null ? 'new' : `${shown}%`
+  const figureColor = pct !== null && shown >= CROWDED ? fillColor(shown) : undefined
+  const hint = shown >= FULL ? 'start fresh soon' : shown >= CROWDED ? 'getting crowded' : null
+
+  const button = (
+    <Button
+      key="new-chat"
+      variant="secondary"
+      dimColor={!isBusy && shown < CROWDED}
+      label={isBusy ? 'Writing handoff…' : 'New chat from here'}
+      onPress={() => newChat($)}
+    />
+  )
+
+  // Graphical surfaces: a real rounded pill.
+  if ('Svg' in els) {
+    const { Svg } = els
+    return (
+      <Box
+        key="context-bar"
+        flexDirection="row"
+        alignItems="center"
+        gap="sm"
+        paddingX="md"
+        paddingY="xs"
+      >
+        <Text size="footnote" dimColor>Context</Text>
+        <Svg
+          source={pillSvg(pct)}
+          alt={pct === null ? 'Context: new chat' : `Context ${shown}% used`}
+          width={TRACK_W}
+          height={TRACK_H}
+        />
+        <Text size="footnote" tabular weight="medium" color={figureColor} dimColor={figureColor === undefined}>
+          {figure}
+        </Text>
+        {hint ? <Text size="footnote" color={figureColor}>· {hint}</Text> : null}
+        <Box flexGrow={1} />
+        {button}
+      </Box>
+    )
+  }
+
+  // Terminal: a thin line bar drawn with box-drawing glyphs.
+  const cells = 20
+  const filled = Math.round((cells * Math.max(0, Math.min(100, shown))) / 100)
+  return (
+    <Box flexDirection="row" alignItems="center" gap={1}>
+      <Text dimColor>Context</Text>
+      <Text>
+        <Text color={fillColor(shown)}>{'━'.repeat(filled)}</Text>
+        <Text color="subtle">{'━'.repeat(cells - filled)}</Text>
+      </Text>
+      <Text color={figureColor} dimColor={figureColor === undefined}>{figure}</Text>
+      {hint ? <Text color={figureColor}>· {hint}</Text> : null}
+      {button}
+    </Box>
+  )
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     await refresh($)
+    await openPaneForEditor($)
     return r
   })
 
@@ -113,71 +188,18 @@ export const register: Register = on => {
     return r
   })
 
+  // VS Code and Cursor don't draw the band above the prompt, so there the
+  // bar lives in a small pane instead.
+  on('session.attach', { surface: 'vscode' }, async ($, e, next) => {
+    const r = await next(e)
+    await openPaneForEditor($)
+    return r
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const pct = await read($, percentAtom)
-    const isBusy = await read($, busyAtom)
-    const els = $.ui.resolve(e)
-    const { Box, Text, Button } = els
-
-    const shown = pct ?? 0
-    const figure = pct === null ? 'new' : `${shown}%`
-    const figureColor = pct !== null && shown >= CROWDED ? fillColor(shown) : undefined
-    const hint = shown >= FULL ? 'start fresh soon' : shown >= CROWDED ? 'getting crowded' : null
-
-    const button = (
-      <Button
-        key="new-chat"
-        variant="secondary"
-        dimColor={!isBusy && shown < CROWDED}
-        label={isBusy ? 'Writing handoff…' : 'New chat from here'}
-        onPress={() => newChat($)}
-      />
-    )
-
-    // Graphical surfaces: a real rounded pill.
-    if ('Svg' in els) {
-      const { Svg } = els
-      return (
-        <Box
-          key="context-bar"
-          flexDirection="row"
-          alignItems="center"
-          gap="sm"
-          paddingX="md"
-          paddingY="xs"
-        >
-          <Text size="footnote" dimColor>Context</Text>
-          <Svg
-            source={pillSvg(pct)}
-            alt={pct === null ? 'Context: new chat' : `Context ${shown}% used`}
-            width={TRACK_W}
-            height={TRACK_H}
-          />
-          <Text size="footnote" tabular weight="medium" color={figureColor} dimColor={figureColor === undefined}>
-            {figure}
-          </Text>
-          {hint ? <Text size="footnote" color={figureColor}>· {hint}</Text> : null}
-          <Box flexGrow={1} />
-          {button}
-        </Box>
-      )
-    }
-
-    // Terminal: a thin line bar drawn with box-drawing glyphs.
-    const cells = 20
-    const filled = Math.round((cells * Math.max(0, Math.min(100, shown))) / 100)
-    return (
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        <Text dimColor>Context</Text>
-        <Text>
-          <Text color={fillColor(shown)}>{'━'.repeat(filled)}</Text>
-          <Text color="subtle">{'━'.repeat(cells - filled)}</Text>
-        </Text>
-        <Text color={figureColor} dimColor={figureColor === undefined}>{figure}</Text>
-        {hint ? <Text color={figureColor}>· {hint}</Text> : null}
-        {button}
-      </Box>
-    )
+    return drawBar($, $.ui.resolve(e))
   })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => drawBar($, $.ui.resolve(e)))
 }
