@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Context Bar of Hope",
+  "version": "1.0.0",
+  "description": "Shows how full your AI chat is getting, and starts a fresh chat carrying a handoff note in one click.",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": ["storage"],
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://grok.com/*",
+        "https://chat.deepseek.com/*",
+        "https://www.perplexity.ai/*",
+        "https://chat.mistral.ai/*",
+        "https://copilot.microsoft.com/*"
+      ],
+      "js": ["sites.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": { "id": "context-bar-of-hope@bennettaturner-dev", "strict_min_version": "121.0" }
+  }
+}

@@ -1,11 +1,11 @@
 import { expect, test } from 'claude-code/testing'
 
 const PANE = {
-  plugin: 'context-bar',
+  plugin: 'context-bar-of-hope',
   component: 'Pane',
-  requestId: 'context-bar',
+  requestId: 'context-bar-of-hope',
   props: {
-    title: 'Context',
+    title: 'Context Bar of Hope',
     isFocused: false,
     bodyColumns: 60,
     placement: 'inline',
@@ -25,7 +25,7 @@ test('an editor attaching opens the pane, which shows the bar and button', async
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
-  expect(opened).toContain('context-bar')
+  expect(opened).toContain('context-bar-of-hope')
 
   for (const surface of ['vscode', 'desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })

@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Context Bar of Hope</title>
+<style>
+  body { font: 13px/1.5 ui-sans-serif, -apple-system, system-ui, sans-serif; margin: 16px; min-width: 340px; color: #1f1f1f; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: #5f5f5f; }
+  label { display: grid; grid-template-columns: 1fr 130px; align-items: center; gap: 8px; margin: 6px 0; }
+  input { font: inherit; padding: 4px 6px; border: 1px solid #ccc; border-radius: 6px; text-align: right; }
+  .saved { color: #2e7d32; min-height: 1.5em; }
+  @media (prefers-color-scheme: dark) { body { background: #202124; color: #e8eaed; } p { color: #9aa0a6; } input { background: #303134; color: #e8eaed; border-color: #5f6368; } }
+</style>
+<h1>Context window per site</h1>
+<p>These sites don't say how much a chat can hold, so the bar estimates it. Set each site's window (in tokens) to match your plan and model.</p>
+<form id="f"></form>
+<div class="saved" id="saved"></div>
+<script src="sites.js"></script>
+<script src="options.js"></script>

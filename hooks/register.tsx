@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
-const percentAtom = atom({ plugin: 'context-bar', key: 'percent' } as const, null)
-const busyAtom = atom({ plugin: 'context-bar', key: 'isBusy' } as const, false)
-const warnedAtom = atom({ plugin: 'context-bar', key: 'hasWarned' } as const, false)
+const percentAtom = atom({ plugin: 'context-bar-of-hope', key: 'percent' } as const, null)
+const busyAtom = atom({ plugin: 'context-bar-of-hope', key: 'isBusy' } as const, false)
+const warnedAtom = atom({ plugin: 'context-bar-of-hope', key: 'hasWarned' } as const, false)
 
 const CROWDED = 70
 const FULL = 85
@@ -16,13 +16,23 @@ const RED = '#D4574E'
 const TRACK_W = 140
 const TRACK_H = 10
 
-const HANDOFF_ASK = `I'm about to start a brand-new chat and continue this work there. Write the handoff note that will be the new chat's first message. Include:
-- the goal and what we're working on
-- the project folder / key files involved (absolute paths)
-- what is done so far and decisions made
-- what is in progress or broken right now
-- the immediate next steps
-Be concise but complete enough that a fresh assistant can pick up with no other context. Output only the note, no preamble.`
+const SECTIONS = `Use only the sections that have something real in them, in this order:
+- Header: today's date, the project folder (absolute path), and the git branch and latest commit if you know them.
+- Goal: what we're doing and why, in two or three sentences.
+- Where things stand: what is done, and what is in progress or broken right now.
+- Ruled out: approaches we tried or rejected, each with the reason, so the next chat doesn't repeat them. Never drop this when anything was ruled out.
+- Decisions: each decision with its reason, one line each.
+- Traps: anything that will bite on the first move (a command not to run, a generated file, a flaky test).
+- Key files: path:line and what each is for, rather than pasted code.
+- Next steps: concrete actions the new chat can start without asking: name the file, the function and the command to run.
+- Open questions: anything waiting on me.
+Mark anything you are not sure is still true with (unverified). Keep it under about 150 lines; cut narrative first, never Ruled out, Traps or Next steps. A missing section is better than an invented one.`
+
+const HANDOFF_ASK = `I'm about to start a brand-new chat and continue this work there. Write the handoff note that will be the new chat's first message, so a fresh assistant can pick up with no other context.
+
+${SECTIONS}
+
+Output only the note, no preamble.`
 
 // Where a project keeps its own handoff file, checked in this order.
 const HANDOFF_PATHS = ['HANDOFF.md', 'handoff.md', 'docs/HANDOFF.md', 'docs/handoff.md']
@@ -33,7 +43,11 @@ const updateAsk = (path: string, current: string) => `I'm about to start a brand
 ${current}
 </current-handoff>
 
-Rewrite this file so it is up to date with everything in this chat. Keep its existing structure, headings and any still-true information; update what changed (done so far, decisions, what is in progress or broken, next steps) and drop what is no longer true. A fresh assistant must be able to pick up from it alone. Output only the full new file content, no preamble and no code fence.`
+Rewrite this file so it is up to date with everything in this chat. Keep its existing structure, headings and any still-true information; update what changed and drop what is no longer true. A fresh assistant must be able to pick up from it alone. Where the file lacks them, add these:
+
+${SECTIONS}
+
+For a file the budget is about 250 lines. Output only the full new file content, no preamble and no code fence.`
 
 async function findHandoff($: EngineInterface): Promise<{ path: string; text: string } | null> {
   const root = await $.session.root()
@@ -49,7 +63,12 @@ async function refresh($: EngineInterface) {
   const { context } = await $.session.usage()
   const pct = context.percent ?? null
   await update($, percentAtom, () => pct)
-  if (pct !== null && pct >= FULL && !(await read($, warnedAtom))) {
+  // Drop back under the line (after /compact or /clear) and the warning re-arms.
+  if (pct === null || pct < FULL) {
+    if (await read($, warnedAtom)) await update($, warnedAtom, () => false)
+    return
+  }
+  if (!(await read($, warnedAtom))) {
     await update($, warnedAtom, () => true)
     $.ui.toast(`Context is ${pct}% full. Consider starting a new chat.`)
   }
@@ -58,6 +77,8 @@ async function refresh($: EngineInterface) {
 async function newChat($: EngineInterface) {
   if (await read($, busyAtom)) return
   await update($, busyAtom, () => true)
+  let copied = false
+  let cleared = false
   try {
     const file = await findHandoff($)
     const reply = await $.model.fork({
@@ -69,29 +90,46 @@ async function newChat($: EngineInterface) {
       return
     }
     const handoff = reply.text.trim().replace(/^```(?:markdown|md)?\n([\s\S]*)\n```$/, '$1')
-    if (file) await $.fs.write(file.path, `${handoff}\n`)
-    await $.command.run({ command: 'clear' })
-    await update($, percentAtom, () => null)
-    await update($, warnedAtom, () => false)
+    if (!handoff) {
+      $.ui.toast("The handoff came back empty, so this chat was left as it is.")
+      return
+    }
+    if (file) {
+      // Keep the version being replaced next to it, in case the rewrite is worse.
+      await $.fs.write(`${file.path}.prev`, file.text)
+      await $.fs.write(file.path, `${handoff}\n`)
+    }
     const intro = file
       ? `Continuing from a previous chat that got too long. I updated the project's handoff file (${file.path}); here it is:`
       : 'Continuing from a previous chat that got too long. Handoff note:'
-    await $.prompt.submit({
-      text: `${intro}\n\n${handoff}\n\nRead this, briefly confirm where things stand, and ask me what to do next.`,
-    })
+    const message = `${intro}\n\n${handoff}\n\nRead this, check it against the current state of the project, tell me anything that has changed since it was written, and ask me what to do next.`
+    // Put the message on the clipboard before clearing, so it survives
+    // even if submitting it to the new chat fails.
+    copied = (await $.ui.copy({ text: message }).catch(() => ({ isCopied: false }))).isCopied
+    await $.command.run({ command: 'clear' })
+    cleared = true
+    await update($, percentAtom, () => null)
+    await update($, warnedAtom, () => false)
+    await $.prompt.submit({ text: message })
   } catch (err) {
+    if (cleared) {
+      $.ui.toast(copied
+        ? "Started the new chat but couldn't send the handoff. It's on your clipboard: paste it in."
+        : `Started the new chat but couldn't send the handoff: ${String(err)}`)
+      return
+    }
     $.ui.toast(`New chat failed: ${String(err)}`)
   } finally {
     await update($, busyAtom, () => false)
   }
 }
 
-const PANE = 'context-bar'
+const PANE = 'context-bar-of-hope'
 
 async function openPaneForEditor($: EngineInterface) {
   const surfaces = await $.session.surfaces()
   if (!surfaces.includes('vscode')) return
-  await $.ui.open({ id: PANE, title: 'Context', rows: 2 }).catch(() => undefined)
+  await $.ui.open({ id: PANE, title: 'Context Bar of Hope', rows: 2 }).catch(() => undefined)
 }
 
 function fillColor(pct: number) {
@@ -114,7 +152,7 @@ async function drawBar($: EngineInterface, els: ElementTable) {
   const { Box, Text, Button } = els
 
   const shown = pct ?? 0
-  const figure = pct === null ? 'new' : `${shown}%`
+  const figure = `${shown}%`
   const figureColor = pct !== null && shown >= CROWDED ? fillColor(shown) : undefined
   const hint = shown >= FULL ? 'start fresh soon' : shown >= CROWDED ? 'getting crowded' : null
 
@@ -123,7 +161,7 @@ async function drawBar($: EngineInterface, els: ElementTable) {
       key="new-chat"
       variant="secondary"
       dimColor={!isBusy && shown < CROWDED}
-      label={isBusy ? 'Writing handoff…' : 'New chat from here'}
+      label={isBusy ? 'Writing handoff…' : shown >= CROWDED ? 'New chat from here' : 'New chat'}
       onPress={() => newChat($)}
     />
   )
@@ -143,7 +181,7 @@ async function drawBar($: EngineInterface, els: ElementTable) {
         <Text size="footnote" dimColor>Context</Text>
         <Svg
           source={pillSvg(pct)}
-          alt={pct === null ? 'Context: new chat' : `Context ${shown}% used`}
+          alt={`Context ${shown}% used`}
           width={TRACK_W}
           height={TRACK_H}
         />
@@ -185,6 +223,19 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     if (e.agentId === undefined) await refresh($)
+    return r
+  })
+
+  // Long agent turns fill the context too: refresh after the main chat's tool
+  // calls, at most every few seconds.
+  let lastToolRefresh = 0
+  on('tool.call', async ($, e, next) => {
+    const r = await next(e)
+    const now = Date.now()
+    if (e.agentId === undefined && now - lastToolRefresh > 3000) {
+      lastToolRefresh = now
+      await refresh($).catch(() => undefined)
+    }
     return r
   })
 

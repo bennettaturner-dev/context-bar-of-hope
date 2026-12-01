@@ -1,7 +1,7 @@
 {
-  "name": "context-bar-local",
+  "name": "context-bar-of-hope",
   "owner": { "name": "bennettaturner-dev" },
   "plugins": [
-    { "name": "context-bar", "source": "./", "description": "Context bar above the prompt with a 'New chat from here' handoff button." }
+    { "name": "context-bar-of-hope", "source": "./", "description": "Context bar above the prompt with a 'New chat from here' handoff button." }
   ]
 }
